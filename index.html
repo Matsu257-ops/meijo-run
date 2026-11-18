@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#7b5aa6">
+<title>名城線一周ラン ナビ</title>
+<style>
+  :root{--purple:#7b5aa6;--bg:#16131c;--card:#221d2b;--txt:#f2eef8;--sub:#a99fba;--ok:#5cc28a;--warn:#f0a35a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+       padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 20px)}
+  h1{font-size:18px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  h1 .m{background:var(--purple);color:#fff;border-radius:50%;width:28px;height:28px;display:inline-grid;place-items:center;font-size:15px}
+  .card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+  .next-label{color:var(--sub);font-size:13px}
+  .next-name{font-size:32px;font-weight:700;margin:2px 0}
+  .big{font-size:44px;font-weight:700;letter-spacing:-1px}
+  .dir{font-size:20px;color:#d8c8f0}
+  .row{display:flex;gap:10px}
+  .row>div{flex:1}
+  .stat{font-size:22px;font-weight:600}
+  .lbl{font-size:12px;color:var(--sub)}
+  button,select{font:inherit;border-radius:12px;border:0;padding:14px;width:100%;color:#fff;background:#3a3247}
+  button.primary{background:var(--purple);font-weight:700;font-size:18px}
+  button.stop{background:#8a3b4a}
+  button.small{padding:10px;font-size:14px}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+  label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+  select{appearance:none;background:#3a3247}
+  .progress{height:8px;background:#3a3247;border-radius:4px;overflow:hidden;margin-top:8px}
+  .progress i{display:block;height:100%;background:var(--purple);width:0}
+  svg{width:100%;height:auto;display:block}
+  .note{font-size:12px;color:var(--sub);line-height:1.6}
+  .status{font-size:13px;color:var(--warn);min-height:1em}
+  a.maplink{display:block;text-align:center;color:#d8c8f0;margin-top:10px;font-size:14px}
+  .hidden{display:none}
+  ol.st{padding-left:0;list-style:none;margin:0;font-size:14px;columns:2}
+  ol.st li{padding:3px 0;break-inside:avoid}
+  ol.st li.done{color:var(--ok)}
+  ol.st li.cur{color:#fff;font-weight:700}
+  ol.st li span{display:inline-block;width:34px;color:var(--sub);font-size:12px}
+</style>
+</head>
+<body>
+<h1><span class="m">M</span>名城線一周ラン ナビ</h1>
+
+<!-- 設定画面 -->
+<div id="setup">
+  <div class="card">
+    <label>スタート駅（ゴールも同じ駅）</label>
+    <select id="startSel"></select>
+    <button class="small" id="nearestBtn" style="margin-top:8px">📍 今いる場所から一番近い駅にする</button>
+    <label>回る方向</label>
+    <select id="dirSel">
+      <option value="1">右回り（金山→栄→大曽根→本山→八事 の順）</option>
+      <option value="-1">左回り（金山→新瑞橋→八事→本山→大曽根 の順）</option>
+    </select>
+    <label>定期アナウンス</label>
+    <select id="intervalSel">
+      <option value="500">500mごと</option>
+      <option value="1000" selected>1kmごと</option>
+      <option value="0">なし（駅の案内だけ）</option>
+    </select>
+    <label>話す速さ</label>
+    <select id="rateSel">
+      <option value="0.9">ゆっくり</option>
+      <option value="1.05" selected>ふつう</option>
+      <option value="1.25">はやめ</option>
+    </select>
+    <label>到着とみなす距離</label>
+    <select id="radiusSel">
+      <option value="60">60m</option>
+      <option value="100" selected>100m</option>
+      <option value="150">150m</option>
+    </select>
+    <div class="btns">
+      <button class="small" id="testBtn">🔊 音声テスト</button>
+      <button class="small" id="resumeBtn" disabled>前回の続きから</button>
+    </div>
+  </div>
+  <button class="primary" id="startBtn">スタート</button>
+  <p class="note">
+    ・音楽アプリで曲を流したまま使えます（案内は効果音なしの音声読み上げだけ）。<br>
+    ・走行中は画面を点けたまま、このページを表示しておいてください（画面ロックやアプリ切替で位置情報が止まります）。<br>
+    ・案内は「次の駅の方向と距離」です。細かい道順が欲しいときは、各区間の「地図アプリで道順を見る」を使ってください。<br>
+    ・駅の座標はおおよその位置です。駅の近くを通り過ぎた場合も自動で「通過」として次の駅へ進みます。
+  </p>
+</div>
+
+<!-- 走行画面 -->
+<div id="run" class="hidden">
+  <div class="card">
+    <div class="next-label" id="nextLabel">次の駅</div>
+    <div class="next-name" id="nextName">—</div>
+    <div class="big" id="nextDist">—</div>
+    <div class="dir" id="nextDir">位置情報を取得中…</div>
+    <div class="progress"><i id="bar"></i></div>
+    <a class="maplink" id="mapLink" target="_blank" rel="noopener">🗺 地図アプリで次の駅までの道順を見る</a>
+  </div>
+  <div class="card row">
+    <div><div class="lbl">走った距離</div><div class="stat" id="sDist">0.00 km</div></div>
+    <div><div class="lbl">タイム</div><div class="stat" id="sTime">0:00:00</div></div>
+    <div><div class="lbl">平均ペース</div><div class="stat" id="sPace">--'--"</div></div>
+  </div>
+  <div class="status" id="status"></div>
+  <div class="card"><svg id="map" viewBox="0 0 300 300"></svg></div>
+  <div class="btns">
+    <button class="small" id="repeatBtn">🔊 もう一度言う</button>
+    <button class="small" id="skipBtn">⏭ 次の駅へ進める</button>
+    <button class="small" id="pauseBtn">⏸ 一時停止</button>
+    <button class="small stop" id="stopBtn">終了</button>
+  </div>
+  <div class="card" style="margin-top:12px"><ol class="st" id="stList"></ol></div>
+</div>
+
+<script>
+// ===== 駅データ（M01→M28：右回りの順）。座標はおおよその位置 =====
+const STATIONS = [
+  ["M01","金山",35.1431,136.9008],
+  ["M02","東別院",35.1525,136.9047],
+  ["M03","上前津",35.1592,136.9060],
+  ["M04","矢場町",35.1632,136.9078],
+  ["M05","栄",35.1699,136.9086],
+  ["M06","久屋大通",35.1737,136.9083],
+  ["M07","名古屋城",35.1816,136.9064],
+  ["M08","名城公園",35.1913,136.9090],
+  ["M09","黒川",35.1975,136.9100],
+  ["M10","志賀本通",35.2046,136.9122],
+  ["M11","平安通",35.2034,136.9227],
+  ["M12","大曽根",35.1913,136.9366],
+  ["M13","ナゴヤドーム前矢田",35.1873,136.9476],
+  ["M14","砂田橋",35.1849,136.9558],
+  ["M15","茶屋ヶ坂",35.1774,136.9624],
+  ["M16","自由ヶ丘",35.1717,136.9697],
+  ["M17","本山",35.1628,136.9633],
+  ["M18","名古屋大学",35.1543,136.9657],
+  ["M19","八事日赤",35.1458,136.9644],
+  ["M20","八事",35.1374,136.9639],
+  ["M21","総合リハビリセンター",35.1288,136.9560],
+  ["M22","瑞穂運動場東",35.1240,136.9479],
+  ["M23","新瑞橋",35.1226,136.9370],
+  ["M24","妙音通",35.1238,136.9264],
+  ["M25","堀田",35.1243,136.9147],
+  ["M26","熱田神宮伝馬町",35.1242,136.9070],
+  ["M27","熱田神宮西",35.1282,136.9032],
+  ["M28","西高蔵",35.1352,136.9038]
+].map(([code,name,lat,lon])=>({code,name,lat,lon}));
+const N = STATIONS.length;
+
+// ===== ユーティリティ =====
+const $ = id => document.getElementById(id);
+const R = 6371000, toRad = d => d*Math.PI/180, toDeg = r => r*180/Math.PI;
+function dist(a,b){
+  const dLat=toRad(b.lat-a.lat), dLon=toRad(b.lon-a.lon);
+  const s=Math.sin(dLat/2)**2+Math.cos(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+function bearing(a,b){
+  const y=Math.sin(toRad(b.lon-a.lon))*Math.cos(toRad(b.lat));
+  const x=Math.cos(toRad(a.lat))*Math.sin(toRad(b.lat))-Math.sin(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.cos(toRad(b.lon-a.lon));
+  return (toDeg(Math.atan2(y,x))+360)%360;
+}
+const COMPASS=["北","北東","東","南東","南","南西","西","北西"];
+const compass = b => COMPASS[Math.round(b/45)%8];
+function relative(target, course){
+  const d=(target-course+360)%360;
+  if(d<25||d>335) return "まっすぐ前方";
+  if(d<70) return "右ななめ前";
+  if(d<115) return "右";
+  if(d<160) return "右ななめ後ろ";
+  if(d<=200) return "後ろ";
+  if(d<245) return "左ななめ後ろ";
+  if(d<290) return "左";
+  return "左ななめ前";
+}
+function speakDist(m){
+  if(m<1000){ const r = m<200 ? Math.round(m/10)*10 : Math.round(m/50)*50; return `${r}メートル`; }
+  return `${(m/1000).toFixed(1)}キロ`;
+}
+function dispDist(m){ return m<1000 ? `${Math.round(m)} m` : `${(m/1000).toFixed(2)} km`; }
+function fmtTime(s){ s=Math.floor(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), ss=s%60; return `${h}:${String(m).padStart(2,"0")}:${String(ss).padStart(2,"0")}`; }
+function paceStr(secPerKm){ if(!isFinite(secPerKm)||secPerKm<=0||secPerKm>3600) return "--'--\""; const m=Math.floor(secPerKm/60), s=Math.round(secPerKm%60); return `${m}'${String(s).padStart(2,"0")}"`; }
+function paceSpeak(secPerKm){ const m=Math.floor(secPerKm/60), s=Math.round(secPerKm%60); return `キロ${m}分${s?s+"秒":""}`; }
+
+// ===== 音声（speechSynthesis のみ使用。<audio>やWeb Audioは使わないので音楽アプリを止めにくい） =====
+let lastSpoken = "";
+function getVoice(){
+  const vs = speechSynthesis.getVoices().filter(v=>v.lang && v.lang.startsWith("ja"));
+  return vs.find(v=>/Kyoko|O-ren|Google/.test(v.name)) || vs[0] || null;
+}
+function say(text, important=true){
+  lastSpoken = text;
+  if(!("speechSynthesis" in window)) return;
+  if(important) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "ja-JP"; u.rate = parseFloat(state.rate||1.05); u.volume = 1;
+  const v = getVoice(); if(v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+if("speechSynthesis" in window) speechSynthesis.onvoiceschanged = ()=>{};
+
+// ===== 状態 =====
+let state = {
+  start:0, dir:1, interval:1000, rate:1.05, radius:100,
+  visited:0,          // 到着済みの駅数（スタート駅は含まない）
+  distance:0, elapsed:0, running:false, paused:false
+};
+let watchId=null, timer=null, lastFix=null, lastTick=null, wakeLock=null;
+let courseTrail=[], course=null, curPos=null;
+let minDistToTarget=Infinity, lastIntervalMark=0, warnedNear=false, lastOffWarn=0;
+
+function idxAt(k){ return ((state.start + state.dir*k) % N + N) % N; }  // k番目の駅
+function targetIdx(){ return idxAt(state.visited+1); }
+function target(){ return STATIONS[targetIdx()]; }
+function save(){ try{ localStorage.setItem("meijoRun", JSON.stringify(state)); }catch(e){} }
+function load(){ try{ return JSON.parse(localStorage.getItem("meijoRun")||"null"); }catch(e){ return null; } }
+
+// ===== 設定画面 =====
+STATIONS.forEach((s,i)=>{ const o=document.createElement("option"); o.value=i; o.textContent=`${s.code} ${s.name}`; $("startSel").appendChild(o); });
+const saved = load();
+if(saved && saved.visited>0 && saved.visited<N){ $("resumeBtn").disabled=false; $("resumeBtn").textContent=`続きから（${STATIONS[((saved.start+saved.dir*saved.visited)%N+N)%N].name}駅まで済）`; }
+
+$("testBtn").onclick = ()=> { state.rate=$("rateSel").value; say("音声テストです。音楽を流したまま、この声が聞こえればオーケーです。"); };
+$("nearestBtn").onclick = ()=>{
+  if(!navigator.geolocation){ alertBox("この端末では位置情報が使えません"); return; }
+  $("nearestBtn").textContent="📍 位置情報を取得中…";
+  navigator.geolocation.getCurrentPosition(p=>{
+    const me={lat:p.coords.latitude, lon:p.coords.longitude};
+    let best=0,bd=Infinity; STATIONS.forEach((s,i)=>{ const d=dist(me,s); if(d<bd){bd=d;best=i;} });
+    $("startSel").value=best;
+    $("nearestBtn").textContent=`📍 ${STATIONS[best].name}駅（${dispDist(bd)}先）にしました`;
+  }, e=>{ $("nearestBtn").textContent="📍 位置情報を取得できませんでした（許可を確認）"; }, {enableHighAccuracy:true, timeout:15000});
+};
+function alertBox(t){ $("status").textContent=t; }
+
+$("startBtn").onclick = ()=>{
+  state = { start:+$("startSel").value, dir:+$("dirSel").value, interval:+$("intervalSel").value,
+            rate:$("rateSel").value, radius:+$("radiusSel").value,
+            visited:0, distance:0, elapsed:0, running:true, paused:false };
+  begin(true);
+};
+$("resumeBtn").onclick = ()=>{
+  state = Object.assign(saved, { rate:$("rateSel").value, interval:+$("intervalSel").value, radius:+$("radiusSel").value, running:true, paused:false });
+  begin(false);
+};
+
+// ===== 走行開始 =====
+async function begin(fresh){
+  $("setup").classList.add("hidden"); $("run").classList.remove("hidden");
+  // ユーザー操作の中で一度話す（iOSで音声を有効にするため）
+  const s0 = STATIONS[idxAt(state.visited)], t = target();
+  const dirName = state.dir===1 ? "右回り" : "左回り";
+  if(fresh) say(`名城線一周ランを開始します。${dirName}、スタートは${s0.name}駅。最初の目的地は${t.name}駅、${compass(bearing(s0,t))}方向に、約${speakDist(dist(s0,t))}です。`);
+  else say(`再開します。次は${t.name}駅です。`);
+  resetLeg();
+  lastIntervalMark = Math.floor(state.distance/(state.interval||1e9))*(state.interval||0);
+  await requestWake();
+  startGPS();
+  lastTick = Date.now();
+  timer = setInterval(tick, 1000);
+  buildList(); render();
+}
+function resetLeg(){ minDistToTarget=Infinity; warnedNear=false; lastOffWarn=Date.now(); }
+
+async function requestWake(){
+  try{ if("wakeLock" in navigator){ wakeLock = await navigator.wakeLock.request("screen"); } }catch(e){}
+}
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible" && state.running) requestWake(); });
+
+function startGPS(){
+  if(!navigator.geolocation){ alertBox("この端末では位置情報が使えません"); return; }
+  watchId = navigator.geolocation.watchPosition(onPos, err=>{
+    alertBox("位置情報エラー："+(err.code===1?"位置情報の利用を許可してください":err.message));
+  }, {enableHighAccuracy:true, maximumAge:1000, timeout:20000});
+}
+
+function tick(){
+  const now=Date.now();
+  if(state.running && !state.paused) state.elapsed += (now-lastTick)/1000;
+  lastTick=now;
+  $("sTime").textContent = fmtTime(state.elapsed);
+  if(Math.floor(state.elapsed)%10===0) save();
+}
+
+// ===== 位置更新ごとの処理 =====
+function onPos(p){
+  const c=p.coords, pos={lat:c.latitude, lon:c.longitude, acc:c.accuracy, t:p.timestamp};
+  curPos=pos;
+  if(c.accuracy>60){ alertBox(`GPS精度が低いです（±${Math.round(c.accuracy)}m）`); render(); return; }
+  alertBox("");
+  if(state.paused){ lastFix=pos; render(); return; }
+
+  // 走行距離（小さなブレは無視）
+  if(lastFix){
+    const d=dist(lastFix,pos), dt=(pos.t-lastFix.t)/1000;
+    if(d >= Math.max(5, c.accuracy*0.3) && d/Math.max(dt,0.5) < 9){ state.distance += d; lastFix=pos; courseTrail.push(pos); }
+    else if(d/Math.max(dt,0.5) >= 9){ lastFix=pos; }
+  } else { lastFix=pos; courseTrail.push(pos); }
+
+  // 進行方向（直近30m以上の移動から算出）
+  while(courseTrail.length>2 && dist(courseTrail[0],pos)>60) courseTrail.shift();
+  if(courseTrail.length>1 && dist(courseTrail[0],pos)>=25) course=bearing(courseTrail[0],pos);
+
+  const t=target(), dT=dist(pos,t);
+  minDistToTarget=Math.min(minDistToTarget,dT);
+
+  // 到着判定：半径内 or 近くを通過して離れ始めた
+  if(dT <= state.radius || (minDistToTarget < 250 && dT > minDistToTarget + 80)){
+    arrive(dT <= state.radius ? "到着" : "通過");
+    render(); return;
+  }
+
+  // まもなく案内
+  if(!warnedNear && dT < 300){
+    warnedNear=true;
+    say(`まもなく${t.name}駅。あと${speakDist(dT)}、${dirPhrase(pos,t)}です。`);
+  }
+
+  // 定期アナウンス
+  if(state.interval && state.distance >= lastIntervalMark + state.interval){
+    lastIntervalMark = Math.floor(state.distance/state.interval)*state.interval;
+    const pace = state.elapsed/(state.distance/1000);
+    say(`${(lastIntervalMark/1000).toFixed(lastIntervalMark%1000?1:0)}キロ通過。平均ペース${paceSpeak(pace)}。${t.name}駅まであと${speakDist(dT)}、${dirPhrase(pos,t)}です。`, false);
+  }
+
+  // 逆方向に進んでいる警告
+  if(dT > minDistToTarget + 150 && Date.now()-lastOffWarn > 60000){
+    lastOffWarn=Date.now();
+    say(`${t.name}駅から離れています。${t.name}駅は${dirPhrase(pos,t)}、${speakDist(dT)}先です。`);
+    minDistToTarget = dT; // 次の判定をリセット
+  }
+  render();
+}
+
+function dirPhrase(pos,t){
+  const b=bearing(pos,t);
+  return course!=null ? `${relative(b,course)}の方向` : `${compass(b)}の方向`;
+}
+
+function arrive(kind){
+  const t=target();
+  state.visited++;
+  save();
+  if(state.visited>=N){
+    const pace=state.elapsed/(state.distance/1000);
+    say(`${t.name}駅に${kind}。名城線一周、達成です！おめでとうございます。走行距離${(state.distance/1000).toFixed(1)}キロ、タイム${Math.floor(state.elapsed/3600)}時間${Math.floor(state.elapsed%3600/60)}分、平均ペース${paceSpeak(pace)}でした。`);
+    state.running=false; save(); finish(); return;
+  }
+  const n=target();
+  const cnt = state.visited;
+  const rest = N - cnt;
+  say(`${t.name}駅、${kind}。${cnt}駅目、のこり${rest}駅。次は${n.name}駅、${curPos?dirPhrase(curPos,n):compass(bearing(t,n))+"の方向"}に約${speakDist(dist(curPos||t,n))}です。`);
+  resetLeg();
+  buildList();
+}
+
+function finish(){
+  if(watchId!=null) navigator.geolocation.clearWatch(watchId);
+  clearInterval(timer);
+  try{ wakeLock && wakeLock.release(); }catch(e){}
+  $("nextLabel").textContent="ゴール"; $("nextName").textContent="🎉 一周達成！";
+  $("nextDist").textContent=(state.distance/1000).toFixed(2)+" km"; $("nextDir").textContent=fmtTime(state.elapsed);
+  try{ localStorage.removeItem("meijoRun"); }catch(e){}
+}
+
+// ===== ボタン =====
+$("repeatBtn").onclick=()=>{
+  const t=target();
+  if(curPos) say(`${t.name}駅まで、あと${speakDist(dist(curPos,t))}、${dirPhrase(curPos,t)}です。`);
+  else say(lastSpoken||"位置情報を取得中です");
+};
+$("skipBtn").onclick=()=>{ if(state.running) { arrive("通過"); render(); } };
+$("pauseBtn").onclick=()=>{
+  state.paused=!state.paused;
+  $("pauseBtn").textContent = state.paused ? "▶ 再開" : "⏸ 一時停止";
+  say(state.paused ? "一時停止しました。" : "再開します。");
+  lastFix=null; courseTrail=[];
+};
+$("stopBtn").onclick=()=>{
+  if(!$("stopBtn").dataset.confirm){ $("stopBtn").dataset.confirm=1; $("stopBtn").textContent="本当に終了？もう一度タップ"; setTimeout(()=>{delete $("stopBtn").dataset.confirm; $("stopBtn").textContent="終了";},3000); return; }
+  save(); state.running=false;
+  if(watchId!=null) navigator.geolocation.clearWatch(watchId);
+  clearInterval(timer); speechSynthesis.cancel();
+  try{ wakeLock && wakeLock.release(); }catch(e){}
+  location.reload();
+};
+
+// ===== 描画 =====
+function render(){
+  if(!state.running && state.visited>=N) return;
+  const t=target();
+  $("nextLabel").textContent = `次の駅（${state.visited+1}/${N}）`;
+  $("nextName").textContent = t.name;
+  if(curPos){
+    const d=dist(curPos,t), b=bearing(curPos,t);
+    $("nextDist").textContent = dispDist(d);
+    $("nextDir").textContent = course!=null ? `${relative(b,course)}（${compass(b)}）` : `${compass(b)}の方向`;
+  }
+  $("bar").style.width = (state.visited/N*100)+"%";
+  $("sDist").textContent = (state.distance/1000).toFixed(2)+" km";
+  $("sPace").textContent = state.distance>100 ? paceStr(state.elapsed/(state.distance/1000)) : "--'--\"";
+  const dest = `${t.lat},${t.lon}`;
+  const org = curPos ? `&origin=${curPos.lat},${curPos.lon}` : "";
+  $("mapLink").href = `https://www.google.com/maps/dir/?api=1${org}&destination=${dest}&travelmode=walking`;
+  drawMap();
+}
+
+function buildList(){
+  const ol=$("stList"); ol.innerHTML="";
+  for(let k=0;k<=N;k++){
+    const s=STATIONS[idxAt(k)], li=document.createElement("li");
+    li.innerHTML=`<span>${k===0?"S":k===N?"G":k}</span>${s.name}`;
+    if(k<=state.visited) li.className="done";
+    if(k===state.visited+1) li.className="cur";
+    ol.appendChild(li);
+  }
+}
+
+const lats=STATIONS.map(s=>s.lat), lons=STATIONS.map(s=>s.lon);
+const minLat=Math.min(...lats), maxLat=Math.max(...lats), minLon=Math.min(...lons), maxLon=Math.max(...lons);
+const kx=Math.cos(toRad((minLat+maxLat)/2));
+const spanX=(maxLon-minLon)*kx, spanY=maxLat-minLat, sc=260/Math.max(spanX,spanY);
+const offX=(300-spanX*sc)/2, offY=(300-spanY*sc)/2;
+const P = p => [offX+(p.lon-minLon)*kx*sc, offY+(maxLat-p.lat)*sc];
+function drawMap(){
+  const svg=$("map"); let h="";
+  const pts=STATIONS.map(P);
+  h+=`<polygon points="${pts.map(p=>p.join(",")).join(" ")}" fill="none" stroke="#7b5aa6" stroke-width="5" stroke-linejoin="round" opacity=".55"/>`;
+  const tIdx=targetIdx();
+  for(let k=0;k<=state.visited && k<N;k++){
+    const a=P(STATIONS[idxAt(k)]), b=P(STATIONS[idxAt(k+1)]);
+    if(k<state.visited) h+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#5cc28a" stroke-width="5" stroke-linecap="round"/>`;
+  }
+  STATIONS.forEach((s,i)=>{
+    const [x,y]=pts[i];
+    const k=((i-state.start)*state.dir%N+N)%N;
+    const done = k<=state.visited && !(k===0 && false);
+    const isT = i===tIdx, isS = i===state.start;
+    h+=`<circle cx="${x}" cy="${y}" r="${isT?7:4.5}" fill="${isT?"#fff":done?"#5cc28a":"#221d2b"}" stroke="${isS?"#f0a35a":"#b9a3dc"}" stroke-width="2"/>`;
+    if(isT||isS) h+=`<text x="${x+(x>150?-10:10)}" y="${y+4}" fill="#fff" font-size="11" text-anchor="${x>150?"end":"start"}">${s.name}</text>`;
+  });
+  if(curPos){
+    const [x,y]=P(curPos);
+    if(x>-50&&x<350&&y>-50&&y<350) h+=`<circle cx="${x}" cy="${y}" r="6" fill="#4aa3ff" stroke="#fff" stroke-width="2"/>`;
+  }
+  svg.innerHTML=h;
+}
+drawMap();
+</script>
+</body>
+</html>
